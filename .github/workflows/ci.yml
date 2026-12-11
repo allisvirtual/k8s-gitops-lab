@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "demo-api/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/demo-api
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Run tests
+        run: dotnet test demo-api/DemoApi.sln --configuration Release
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # One string is both the image tag and what /version reports, so a running
+      # pod can always be traced back to the commit that built it. It has to be
+      # a valid semantic version, because MSBuild also reads VERSION during the
+      # build; "g" plus the short SHA follows the git describe convention.
+      - name: Set version
+        run: echo "VERSION=0.0.0-g${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: demo-api
+          push: true
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
