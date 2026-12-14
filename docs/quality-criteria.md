@@ -41,8 +41,9 @@ Runs are per setup. Each metric is detailed below.
   from that commit (`0.0.0-g` plus the short SHA). Polled every second on
   `localhost` (push) and `gitops.localhost` (pull).
 - **What it includes:** the full delivery path. Push: CI build, then
-  `helm upgrade`. Pull: CI build, then the tag update in `config/`, then ArgoCD
-  noticing the change and syncing.
+  `helm upgrade`. Pull: CI build, then the commit of the new tag to `config/`
+  made by CI, then ArgoCD noticing the change and syncing (see
+  [ADR-006](adr/0006-image-tag-update-strategy.md)).
 - One push starts one run for both setups at the same time, so both are timed
   against the same commit and the same CI build.
 
@@ -138,9 +139,11 @@ can be traced to the runs that produced it.
 
 To be closed before the first real run:
 
-1. **How the pull path receives a new tag.** Whether CI commits the tag to
-   `config/` or an image updater does it changes what lead time includes. Decided
-   in ADR-006.
-2. **How a broken release is deployed on each path.** Push uses
-   `--set breakHealth=true`. The pull path needs a commit that affects only the
-   `gitops` release, since `config/values/local.yaml` is shared by both.
+- **How a broken release is deployed on each path.** Push uses
+  `--set breakHealth=true`. The pull path needs a commit that affects only the
+  `gitops` release, since `config/values/local.yaml` is shared by both.
+
+Closed:
+
+- **How the pull path receives a new tag:** CI commits it to `config/`, decided
+  in [ADR-006](adr/0006-image-tag-update-strategy.md).
