@@ -56,6 +56,8 @@ Everything written about the project lives in [`docs/`](docs/).
 
 - [`docs/adr/`](docs/adr/): architecture decision records, one per tool choice,
   each stating context, options, decision and consequences.
+- [`docs/quality-criteria.md`](docs/quality-criteria.md): how each metric is
+  measured, with start and stop points, runs, protocol and known biases.
 
 ## Getting started
 
