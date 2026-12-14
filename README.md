@@ -45,6 +45,7 @@ time after a failed release, and time to rebuild the platform from nothing.
 | [`infra/`](infra/) | Terraform for the cluster and the ArgoCD install |
 | [`demo-api/`](demo-api/) | .NET minimal API, Dockerfile, tests |
 | [`config/`](config/) | Helm chart, values per environment, ArgoCD Application definitions |
+| [`.github/workflows/`](.github/workflows/) | CI: test the API, build the image, push it to GHCR |
 
 In the GitOps setup `config/` is the single source of truth that ArgoCD follows,
 so a change there is a deployment.
@@ -58,10 +59,12 @@ Everything written about the project lives in [`docs/`](docs/).
 
 ## Getting started
 
-The API, its container image, the local cluster, the Helm chart and ArgoCD
-exist. The API can be deployed to k3d by hand with Helm (push) and by ArgoCD
-from Git (pull). There is no CI pipeline yet. The rebuild and tear-down steps
-land in the runbook as those parts are built.
+The API, its container image, the local cluster, the Helm chart, ArgoCD and a
+CI pipeline exist. CI tests the API and pushes the image to GitHub Container
+Registry, and the cluster pulls it from there. Deploying is still partly
+manual: the new tag goes into the values file by hand, and the push path runs
+`helm upgrade` by hand. The rebuild and tear-down steps land in the runbook as
+those parts are built.
 
 ### Prerequisites
 
@@ -110,6 +113,20 @@ docker run --rm -p 8081:8080 demo-api:0.1.0
 ```
 
 `VERSION` is what `/version` will report. The image runs as a non-root user.
+This is for trying the image locally; the image the cluster runs comes from CI.
+
+### CI and the image registry
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to
+`master` that touches `demo-api/` (or the workflow itself), and can be started
+by hand from the Actions tab. It runs the tests, then builds the image and
+pushes it to `ghcr.io/allisvirtual/demo-api` (see
+[ADR-004](docs/adr/0004-ci-platform-and-container-registry.md)).
+
+The tag is `0.0.0-g` plus the short commit SHA, for example `0.0.0-gb639bbe`.
+The same string is baked into the image, so `/version` on a running pod names
+the commit that built it. The package is public, so the cluster pulls it
+without credentials.
 
 ### Create and delete the local cluster
 
@@ -127,15 +144,12 @@ recreated identically before a measurement run.
 
 The chart is [`config/charts/demo-api/`](config/charts/demo-api/), and
 [`config/values/local.yaml`](config/values/local.yaml) holds the values for the
-local cluster. Both delivery paths will use exactly these files (see
-[ADR-003](docs/adr/0003-packaging.md)).
+local cluster, including which image from GHCR to run. Both delivery paths use
+exactly these files (see [ADR-003](docs/adr/0003-packaging.md)).
 
-Until CI pushes images to the registry, build the image and load it into the
-cluster yourself:
+This is the push path, run by hand for now:
 
 ```
-docker build -t demo-api:0.1.0 --build-arg VERSION=0.1.0 demo-api
-k3d image import demo-api:0.1.0 -c gitops-lab
 helm upgrade --install demo-api config/charts/demo-api -f config/values/local.yaml --wait
 curl http://localhost:8080/version
 ```
@@ -145,22 +159,26 @@ counts as done.
 
 ### Release a new version
 
-Build and import a new tag, then upgrade with that tag:
+1. Push a change under `demo-api/` to `master`. CI builds and pushes a new
+   image; its tag is in the workflow run and on the package page on GitHub.
+2. Put that tag in `image.tag` in
+   [`config/values/local.yaml`](config/values/local.yaml), then commit and push.
+   ArgoCD picks this up for the `gitops` namespace (see below).
+3. For the push path, run the same upgrade again:
 
 ```
-docker build -t demo-api:0.2.0 --build-arg VERSION=0.2.0 demo-api
-k3d image import demo-api:0.2.0 -c gitops-lab
-helm upgrade demo-api config/charts/demo-api -f config/values/local.yaml --set image.tag=0.2.0 --wait
+helm upgrade demo-api config/charts/demo-api -f config/values/local.yaml --wait
 ```
 
+Both paths read the tag from the same file, so they always run the same image.
 The rollout replaces one pod at a time and never removes a pod before its
-replacement is Ready, so `/version` switches from `0.1.0` to `0.2.0` without
-errors in between.
+replacement is Ready, so `/version` switches from the old tag to the new one
+without errors in between.
 
 ### Deploy a broken release and roll back
 
 ```
-helm upgrade demo-api config/charts/demo-api -f config/values/local.yaml --set image.tag=0.2.0 --set breakHealth=true --wait --timeout 60s
+helm upgrade demo-api config/charts/demo-api -f config/values/local.yaml --set breakHealth=true --wait --timeout 60s
 ```
 
 The new pod fails its readiness probe on `/health`, so it never receives
@@ -203,8 +221,8 @@ Open the UI with the port-forward and password command the script prints, then
 go to `http://localhost:8090` and log in as `admin`.
 
 **Deploy by pushing.** Change `image.tag` in
-[`config/values/local.yaml`](config/values/local.yaml), commit and push to
-`master`. ArgoCD checks Git every 2 to 3 minutes; press Refresh in the UI to
+[`config/values/local.yaml`](config/values/local.yaml) to a tag CI has pushed,
+commit and push to `master`. ArgoCD checks Git every 2 to 3 minutes; press Refresh in the UI to
 check right away.
 
 **Self-heal.** Change the cluster by hand and watch ArgoCD undo it:

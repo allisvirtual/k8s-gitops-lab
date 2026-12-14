@@ -1,7 +1,7 @@
 image:
-  # Loaded with "k3d image import" until CI pushes to GHCR.
-  repository: demo-api
-  tag: "0.3.0"
+  # Built and pushed by CI. Tag is the version from the ci workflow.
+  repository: ghcr.io/allisvirtual/demo-api
+  tag: "0.0.0-gb639bbe"
 
 ingress:
   className: traefik
