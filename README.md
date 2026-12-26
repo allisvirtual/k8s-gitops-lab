@@ -72,7 +72,7 @@ those parts are built.
 
 | Tool | Check with | Needed for |
 | --- | --- | --- |
-| .NET SDK 9.0 | `dotnet --version` | building and testing the API |
+| .NET SDK 10.0 | `dotnet --version` | building and testing the API |
 | Docker Desktop, Linux containers | `docker version` | building the image, running k3d |
 | k3d | `k3d version` | the local cluster |
 | kubectl | `kubectl version --client` | talking to the cluster |
